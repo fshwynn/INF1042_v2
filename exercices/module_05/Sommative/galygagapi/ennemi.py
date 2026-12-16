@@ -1,39 +1,32 @@
 import pygame
-from exercices.module_05.Sommative.galygagapi.projectile import Projectile
-from settings import OR, ROUGE, VERT, VITESSE_LASER_ENNEMI
+from parametre import OR, ROUGE, VERT, VITESSE_LASER_ENNEMI
+from projectile import Projectile
+
 
 class Ennemi(pygame.sprite.Sprite):
 
-  def __init__(self, x, y, vitesse_x, pv, points):
+  def __init__(self, x, y, vitesse_x, pv, points, vitesse_tir=VITESSE_LASER_ENNEMI):
     super().__init__()
-    self.largeur = 36
-    self.hauteur = 28
-    self.pv = pv
-    self.pv_max = pv
-    self.points = points
-    self.vitesse_x = vitesse_x
-    self.direction = 1
-
+    self.largeur, self.hauteur = 36, 28
+    self.pv, self.pv_max, self.points = pv, pv, points
+    self.vitesse_x, self.direction = vitesse_x, 1
+    self.vitesse_tir = vitesse_tir
     self.image = pygame.Surface((self.largeur, self.hauteur), pygame.SRCALPHA)
     self._actualiser_apparence()
-
     self.rect = self.image.get_rect(topleft=(x, y))
-    self.pos_x = float(self.rect.x)
-    self.pos_y = float(self.rect.y)
+    self.pos_x, self.pos_y = float(x), float(y)
 
   def _actualiser_apparence(self):
     self.image.fill((0, 0, 0, 0))
-    couleur = OR if self.pv_max > 1 and self.pv == self.pv_max else VERT
-    if self.pv_max > 1 and self.pv < self.pv_max:
-      couleur = ROUGE
+    couleur = ROUGE if self.pv < self.pv_max else (OR if self.pv_max > 1 else VERT)
     pygame.draw.rect(
         self.image,
         couleur,
         (2, 4, self.largeur - 4, self.hauteur - 8),
         border_radius=5,
     )
-    pygame.draw.rect(self.image, (15, 18, 32), (8, 10, 6, 5))
-    pygame.draw.rect(self.image, (15, 18, 32), (self.largeur - 14, 10, 6, 5))
+    for ox in (8, self.largeur - 14):
+      pygame.draw.rect(self.image, (15, 18, 32), (ox, 10, 6, 5))
 
   def toucher(self, degats=1):
     self.pv -= degats
@@ -53,10 +46,11 @@ class Ennemi(pygame.sprite.Sprite):
     self.rect.y = int(self.pos_y)
 
   def tirer(self, projectiles_ennemis):
-    laser = Projectile(
-        self.rect.centerx,
-        self.rect.bottom + 4,
-        VITESSE_LASER_ENNEMI,
-        est_ennemi=True,
+    projectiles_ennemis.add(
+        Projectile(
+            self.rect.centerx,
+            self.rect.bottom + 4,
+            self.vitesse_tir,
+            est_ennemi=True,
+        )
     )
-    projectiles_ennemis.add(laser)

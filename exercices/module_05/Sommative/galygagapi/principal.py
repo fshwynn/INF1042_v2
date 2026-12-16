@@ -3,216 +3,231 @@ import sys
 import pygame
 from ennemi import Ennemi
 from joueur import Joueur
-from settings import (
+from parametre import (
     BLANC,
+    CHANCE_BONUS,
     COULEUR_FOND,
     CYAN,
+    FACTEUR_EVOLUTION,
     HAUTEUR,
     IPS,
     LARGEUR,
     NIVEAUX,
     OR,
     ROUGE,
+    VITESSE_LASER_ENNEMI,
 )
+from projectile import Bonus
+
+
+def obtenir_multiplicateur(niveau):
+  return FACTEUR_EVOLUTION ** (niveau - 1)
+
 
 def creer_formation(num_niveau):
-  """Crée la grille d'ennemis selon la configuration du niveau."""
-  config = NIVEAUX[num_niveau]
+  base = NIVEAUX[min(num_niveau, max(NIVEAUX))]
+  mult = obtenir_multiplicateur(num_niveau)
   groupe = pygame.sprite.Group()
-  espacement_x = 68
-  espacement_y = 48
-  largeur_totale = (config["colonnes"] - 1) * espacement_x + 36
-  debut_x = (LARGEUR - largeur_totale) // 2
-  debut_y = 75
+  debut_x = (LARGEUR - ((base["colonnes"] - 1) * 68 + 36)) // 2
 
-  for ligne in range(config["lignes"]):
-    for colonne in range(config["colonnes"]):
-      x = debut_x + colonne * espacement_x
-      y = debut_y + ligne * espacement_y
-      ennemi = Ennemi(
-          x=x,
-          y=y,
-          vitesse_x=config["vitesse_ennemi"],
-          pv=config["pv_ennemi"],
-          points=config["points_elimination"],
+  for ligne in range(base["lignes"]):
+    for colonne in range(base["colonnes"]):
+      groupe.add(
+          Ennemi(
+              debut_x + colonne * 68,
+              75 + ligne * 48,
+              base["vitesse_ennemi"] * mult,
+              base["pv_ennemi"],
+              int(round(base["points_elimination"] * mult)),
+              VITESSE_LASER_ENNEMI * mult,
+          )
       )
-      groupe.add(ennemi)
   return groupe
 
-def afficher_texte_centre(surface, police, texte, couleur, y):
-  rendu = police.render(texte, True, couleur)
-  rect = rendu.get_rect(center=(LARGEUR // 2, y))
-  surface.blit(rendu, rect)
+
+def texte_centre(ecran, police, texte, couleur, y):
+  surf = police.render(texte, True, couleur)
+  ecran.blit(surf, surf.get_rect(center=(LARGEUR // 2, y)))
+
 
 def main():
   pygame.init()
   ecran = pygame.display.set_mode((LARGEUR, HAUTEUR))
-  pygame.display.set_caption("Galaga Strike — Projet Final")
+  pygame.display.set_caption("Galaga")
   horloge = pygame.time.Clock()
+  hud_font = pygame.font.SysFont("arial", 18, bold=True)
+  titre_font = pygame.font.SysFont("arial", 52, bold=True)
+  info_font = pygame.font.SysFont("arial", 22, bold=True)
 
-  police_hud = pygame.font.SysFont("arial", 22, bold=True)
-  police_titre = pygame.font.SysFont("arial", 46, bold=True)
-  police_info = pygame.font.SysFont("arial", 24, bold=True)
-
-  etat = "ACCUEIL"  # ACCUEIL | JEU | VICTOIRE | FIN_PARTIE
-  score = 0
-  niveau = 1
-  chronometre_tir_ennemi = 0.0
-
-  groupe_joueur = pygame.sprite.GroupSingle()
+  etat, score, niveau, tir_timer = "ACCUEIL", 0, 1, 0.0
+  joueur_grp = pygame.sprite.GroupSingle()
   ennemis = pygame.sprite.Group()
-  lasers_joueur = pygame.sprite.Group()
-  lasers_ennemis = pygame.sprite.Group()
+  lasers_j = pygame.sprite.Group()
+  lasers_e = pygame.sprite.Group()
+  bonus_grp = pygame.sprite.Group()
 
-  def demarrer_nouvelle_partie():
-    nonlocal score, niveau, chronometre_tir_ennemi
-    score = 0
-    niveau = 1
-    chronometre_tir_ennemi = 0.0
-    joueur = Joueur(LARGEUR // 2 - 23, HAUTEUR - 68)
-    groupe_joueur.add(joueur)
-    lasers_joueur.empty()
-    lasers_ennemis.empty()
+  def reinitialiser():
+    nonlocal score, niveau, tir_timer
+    score, niveau, tir_timer = 0, 1, 0.0
+    joueur_grp.add(Joueur(LARGEUR // 2 - 23, HAUTEUR - 68))
+    lasers_j.empty()
+    lasers_e.empty()
+    bonus_grp.empty()
     ennemis.empty()
     ennemis.add(creer_formation(niveau).sprites())
 
-  demarrer_nouvelle_partie()
-
-  en_cours = True
-  while en_cours:
+  reinitialiser()
+  while True:
     dt = min(horloge.tick(IPS) / 1000.0, 0.05)
-
-    for evenement in pygame.event.get():
-      if evenement.type == pygame.QUIT:
-        en_cours = False
-      if evenement.type == pygame.KEYDOWN:
-        if etat in ("ACCUEIL", "VICTOIRE", "FIN_PARTIE") and evenement.key in (
+    mult_actuel = obtenir_multiplicateur(niveau)
+    for ev in pygame.event.get():
+      if ev.type == pygame.QUIT:
+        pygame.quit()
+        sys.exit()
+      if ev.type == pygame.KEYDOWN:
+        if etat in ("ACCUEIL", "FIN_PARTIE") and ev.key in (
             pygame.K_RETURN,
             pygame.K_SPACE,
         ):
-          demarrer_nouvelle_partie()
+          reinitialiser()
           etat = "JEU"
-        elif etat == "JEU" and evenement.key == pygame.K_SPACE:
-          if groupe_joueur.sprite:
-            groupe_joueur.sprite.tirer(lasers_joueur)
+        elif etat == "JEU" and ev.key in (
+            pygame.K_e,
+            pygame.K_LSHIFT,
+            pygame.K_RSHIFT,
+        ):
+          joueur_grp.sprite.activer_capacite_laser(lasers_j, mult_actuel)
 
     touches = pygame.key.get_pressed()
     ecran.fill(COULEUR_FOND)
 
     if etat == "ACCUEIL":
-      afficher_texte_centre(ecran, police_titre, "GALAGA STRIKE", CYAN, 230)
-      afficher_texte_centre(
-          ecran,
-          police_info,
-          "Déplacement : Flèches ou A / D   |   Tir : ESPACE",
-          BLANC,
-          330,
+      texte_centre(ecran, titre_font, "GALAGA", CYAN, 200)
+      texte_centre(
+          ecran, info_font, "Déplacer : Flèches ou A / D  |  Tir : ESPACE", BLANC, 300
       )
-      afficher_texte_centre(
-          ecran,
-          police_info,
-          "2 Niveaux — Éliminez toutes les vagues !",
-          OR,
-          375,
+      texte_centre(
+          ecran, info_font, "Capacité Laser : E ou MAJ", CYAN, 345
       )
-      afficher_texte_centre(
-          ecran,
-          police_info,
-          "Appuyez sur ENTRÉE ou ESPACE pour jouer",
-          CYAN,
-          470,
+      texte_centre(
+          ecran, info_font, "Bonus : Tir rapide, Multi & +1 Vie", OR, 390
+      )
+      texte_centre(
+          ecran, info_font, "Évolution : +2,5 % par niveau", BLANC, 435
+      )
+      texte_centre(
+          ecran, info_font, "Appuyez sur ENTRÉE ou ESPACE pour jouer", CYAN, 515
       )
 
     elif etat == "JEU":
-      joueur = groupe_joueur.sprite
+      joueur = joueur_grp.sprite
       joueur.mettre_a_jour(dt, touches)
       if touches[pygame.K_SPACE]:
-        joueur.tirer(lasers_joueur)
+        joueur.tirer(lasers_j)
 
-      for laser in list(lasers_joueur):
-        laser.mettre_a_jour(dt)
-      for laser in list(lasers_ennemis):
-        laser.mettre_a_jour(dt)
+      for entite in list(lasers_j) + list(lasers_e) + list(bonus_grp):
+        entite.mettre_a_jour(dt)
 
       touche_bord = False
       for ennemi in ennemis:
         ennemi.deplacer_horizontalement(dt)
-        if ennemi.rect.right >= LARGEUR - 14 or ennemi.rect.left <= 14:
-          touche_bord = True
+        touche_bord = (
+            touche_bord
+            or ennemi.rect.right >= LARGEUR - 14
+            or ennemi.rect.left <= 14
+        )
       if touche_bord:
         for ennemi in ennemis:
           ennemi.descendre()
 
-      config = NIVEAUX[niveau]
-      chronometre_tir_ennemi += dt
-      if chronometre_tir_ennemi >= config["intervalle_tir"] and len(ennemis) > 0:
-        chronometre_tir_ennemi = 0.0
-        tireur = random.choice(ennemis.sprites())
-        tireur.tirer(lasers_ennemis)
+      base = NIVEAUX[min(niveau, max(NIVEAUX))]
+      intervalle_actuel = base["intervalle_tir"] / mult_actuel
+      tir_timer += dt
+      if tir_timer >= intervalle_actuel and ennemis:
+        tir_timer = 0.0
+        random.choice(ennemis.sprites()).tirer(lasers_e)
 
-      collisions = pygame.sprite.groupcollide(
-          ennemis, lasers_joueur, False, True
-      )
-      for ennemi in collisions:
-        if ennemi.toucher(1):
-          score += ennemi.points
+      for ennemi in list(ennemis):
+        for laser in list(lasers_j):
+          if ennemi.rect.colliderect(laser.rect):
+            if laser.transpercant:
+              if id(ennemi) in laser.ennemis_touches:
+                continue
+              laser.ennemis_touches.add(id(ennemi))
+            else:
+              laser.kill()
 
-      if pygame.sprite.spritecollide(joueur, lasers_ennemis, True):
-        if joueur.subir_degats() and joueur.vies <= 0:
-          etat = "FIN_PARTIE"
+            if ennemi.toucher(laser.degats):
+              score += ennemi.points
+              if random.random() < CHANCE_BONUS:
+                bonus_grp.add(
+                    Bonus(ennemi.rect.centerx, ennemi.rect.centery, mult_actuel)
+                )
+              break
+
+      for b in pygame.sprite.spritecollide(joueur, bonus_grp, True):
+        score += joueur.appliquer_bonus(b)
+
+      if (
+          pygame.sprite.spritecollide(joueur, lasers_e, True)
+          and joueur.subir_degats()
+          and joueur.vies <= 0
+      ):
+        etat = "FIN_PARTIE"
 
       for ennemi in ennemis:
         if (
             ennemi.rect.colliderect(joueur.rect)
             or ennemi.rect.bottom >= HAUTEUR - 20
         ):
-          joueur.vies = 0
-          etat = "FIN_PARTIE"
+          joueur.vies, etat = 0, "FIN_PARTIE"
           break
 
-      if etat == "JEU" and len(ennemis) == 0:
-        if niveau < max(NIVEAUX.keys()):
-          niveau += 1
-          chronometre_tir_ennemi = 0.0
-          lasers_joueur.empty()
-          lasers_ennemis.empty()
-          ennemis.add(creer_formation(niveau).sprites())
-        else:
-          etat = "VICTOIRE"
+      if etat == "JEU" and not ennemis:
+        niveau += 1
+        tir_timer = 0.0
+        lasers_j.empty()
+        lasers_e.empty()
+        ennemis.add(creer_formation(niveau).sprites())
 
       ennemis.draw(ecran)
-      lasers_joueur.draw(ecran)
-      lasers_ennemis.draw(ecran)
-      groupe_joueur.draw(ecran)
+      bonus_grp.draw(ecran)
+      lasers_j.draw(ecran)
+      lasers_e.draw(ecran)
+      joueur_grp.draw(ecran)
 
+      laser_etat = (
+          "LASER: PRET"
+          if joueur.recharge_laser <= 0
+          else f"LASER: {joueur.recharge_laser:.1f}s"
+      )
+      bonus_extra = []
+      if joueur.temps_tir_rapide > 0:
+        bonus_extra.append(f"RAPIDE x{joueur.cadence_bonus:.2f}")
+      if joueur.tir_multiple_actif:
+        bonus_extra.append("MULTI")
+      extra_txt = f" | {' - '.join(bonus_extra)}" if bonus_extra else ""
       hud = (
-          f"SCORE : {score}    |    VIES : {joueur.vies}    |    NIVEAU :"
-          f" {niveau}/{len(NIVEAUX)}"
+          f"SCORE: {score} | VIES: {joueur.vies} | NIV: {niveau}"
+          f" (+{(mult_actuel - 1) * 100:.1f}%) | {laser_etat}{extra_txt}"
       )
-      ecran.blit(police_hud.render(hud, True, BLANC), (16, 14))
+      ecran.blit(hud_font.render(hud, True, BLANC), (14, 14))
 
-    elif etat == "VICTOIRE":
-      afficher_texte_centre(ecran, police_titre, "VICTOIRE !", OR, 240)
-      afficher_texte_centre(
-          ecran, police_info, f"Score final : {score}", BLANC, 320
+    else:
+      texte_centre(ecran, titre_font, "FIN DE PARTIE", ROUGE, 240)
+      texte_centre(
+          ecran,
+          info_font,
+          f"Score final : {score}  |  Niveau atteint : {niveau}",
+          BLANC,
+          320,
       )
-      afficher_texte_centre(
-          ecran, police_info, "Appuyez sur ENTRÉE pour rejouer", CYAN, 410
-      )
-
-    elif etat == "FIN_PARTIE":
-      afficher_texte_centre(ecran, police_titre, "FIN DE PARTIE", ROUGE, 240)
-      afficher_texte_centre(
-          ecran, police_info, f"Score final : {score}", BLANC, 320
-      )
-      afficher_texte_centre(
-          ecran, police_info, "Appuyez sur ENTRÉE pour rejouer", CYAN, 410
+      texte_centre(
+          ecran, info_font, "Appuyez sur ENTRÉE pour rejouer", CYAN, 410
       )
 
     pygame.display.flip()
 
-  pygame.quit()
-  sys.exit()
 
 if __name__ == "__main__":
   main()

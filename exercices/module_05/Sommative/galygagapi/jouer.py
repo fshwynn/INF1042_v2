@@ -1,4 +1,6 @@
 import pygame
+from ennemi import Ennemi
+from joueur import Joueur
 from projectile import Projectile
 from settings import (
     CYAN,

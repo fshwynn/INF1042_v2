@@ -1,5 +1,5 @@
 import pygame
-from projectile import Projectile
+from exercices.module_05.Sommative.galygagapi.projectile import Projectile
 from settings import OR, ROUGE, VERT, VITESSE_LASER_ENNEMI
 
 class Ennemi(pygame.sprite.Sprite):
